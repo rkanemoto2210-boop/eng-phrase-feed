@@ -13,17 +13,17 @@
          min-height:100dvh; display:flex; flex-direction:column; overscroll-behavior:none; }
   main { flex:1; display:flex; flex-direction:column; width:100%; max-width:560px; margin:0 auto; }
   #player { background:#fff; min-height:220px; }
-  #swipe { flex:1; min-height:270px; padding:16px; touch-action:none; user-select:none; -webkit-user-select:none; }
+  #swipe { flex:1; min-height:200px; padding:12px 16px; touch-action:pan-y; user-select:none; -webkit-user-select:none; }
   .pad { padding:20px 16px; }
   h1 { font-size:26px; line-height:1.3; margin:4px 0; }
   .sub { color:var(--sub); font-size:14px; }
-  #caption { font-size:20px; line-height:1.5; margin:16px 0; min-height:60px; }
+  #caption { font-size:20px; line-height:1.5; margin:12px 0; min-height:60px; overflow-wrap:anywhere; }
   mark { background:none; color:var(--hit); font-weight:700; }
   .cloze { font-size:21px; background:var(--card); padding:16px; border-radius:12px; margin:16px 0; }
   button { font:inherit; font-weight:600; color:var(--text); background:var(--card); border:1px solid var(--line);
            border-radius:12px; padding:14px; min-height:52px; flex:1; cursor:pointer; }
   button.primary { background:var(--hit); border-color:var(--hit); color:#241b00; }
-  .row { display:flex; gap:10px; padding:0 16px 14px; }
+  .row { display:flex; gap:10px; padding:10px 16px 14px; position:sticky; bottom:0; z-index:1; background:var(--bg); }
   footer { width:100%; max-width:560px; margin:0 auto; padding:0 16px 16px; font-size:13px; color:var(--sub); }
   footer a { color:inherit; }
   pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
@@ -97,7 +97,7 @@ try {
 } catch (e) {}
 function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
 
-let widget = null, clip = 1, total = 0, replays = 0, mode = "start", playTimer = null;
+let widget = null, clip = 1, total = 0, replays = 0, hitId = null, mode = "start", playTimer = null;
 
 function log(msg) {
   $("log").textContent += new Date().toLocaleTimeString() + "  " + msg + "\n";
@@ -120,7 +120,7 @@ function renderFeed() {
   $("progress").textContent = "表現 " + (state.idx + 1) + "/" + ITEMS.length + "　動画 " + clip + "/" + clipCount();
   $("phrase").textContent = it.q;
   $("meaning").textContent = it.ja;
-  $("hint").textContent = isLast() ? "どうやった？ 下のボタンで記録" : "ここを上にスワイプで次へ";
+  $("hint").textContent = isLast() ? "どうやった？ 下のボタンで記録" : "ここを左にスワイプ、または「次へ」";
   show("feed");
 }
 function watchPlayback() {
@@ -132,7 +132,7 @@ function watchPlayback() {
 }
 function loadPhrase() {
   if (state.idx >= ITEMS.length) return finish();
-  clip = 1; total = 0; replays = 0;
+  clip = 1; total = 0; replays = 0; hitId = null;
   $("caption").textContent = "";
   renderFeed();
   state.searches++; save();
@@ -151,7 +151,7 @@ function advance() {
   } else goNext();
 }
 function goNext() {
-  clip++; replays = 0;
+  clip++; replays = 0; hitId = null;
   $("caption").textContent = "";
   renderFeed();
   watchPlayback();
@@ -195,9 +195,16 @@ function onFetchDone(e) {
   if (mode === "feed") renderFeed();
 }
 function onVideoChange(e) { log("動画 " + e.trackNumber + ": " + e.video); }
-function onCaptionChange(e) { renderCaption(e.caption); }
-function onCaptionConsumed() {
-  if (mode !== "feed") return;
+function onCaptionChange(e) {
+  let text = String(e.caption);
+  try { text = decodeURIComponent(text); } catch (err) {} // YouGlishはURLエンコードして渡してくる
+  const hit = text.includes("[[[");
+  if (hit) { hitId = String(e.id); log("表現の字幕 id=" + hitId); }
+  // 表現が出たあとは、その字幕を表示したままにする
+  if (hit || hitId === null) renderCaption(text);
+}
+function onCaptionConsumed(e) {
+  if (mode !== "feed" || String(e.id) !== hitId) return;
   if (replays < 1) { replays++; widget.replay(); }
   else widget.pause();
 }
@@ -234,12 +241,15 @@ $("knownBtn").onclick = () => rate(true);
 $("againBtn").onclick = () => rate(false);
 $("restartBtn").onclick = () => { state.idx = 0; state.results = {}; save(); begin(); };
 
-let y0 = null;
-$("swipe").addEventListener("touchstart", e => { y0 = e.changedTouches[0].clientY; }, { passive:true });
+let from = null;
+$("swipe").addEventListener("touchstart", e => { from = e.changedTouches[0]; }, { passive:true });
 $("swipe").addEventListener("touchend", e => {
-  if (y0 !== null && y0 - e.changedTouches[0].clientY > 50) advance();
-  y0 = null;
+  if (!from) return;
+  const dx = e.changedTouches[0].clientX - from.clientX, dy = e.changedTouches[0].clientY - from.clientY;
+  from = null;
+  if (dx < -50 && Math.abs(dx) > Math.abs(dy) * 1.5) advance();
 });
+$("swipe").addEventListener("touchcancel", () => { from = null; });
 
 const tag = document.createElement("script");
 tag.src = "https://youglish.com/public/emb/widget.js";

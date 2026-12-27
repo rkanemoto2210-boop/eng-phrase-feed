@@ -9,254 +9,332 @@
   :root { --bg:#12161c; --card:#1d242e; --text:#eef2f6; --sub:#a3afbd; --hit:#ffcf5c; --line:#33404f; }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
-  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,sans-serif;
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.55 system-ui,sans-serif;
          min-height:100dvh; display:flex; flex-direction:column; overscroll-behavior:none; }
   main { flex:1; display:flex; flex-direction:column; width:100%; max-width:560px; margin:0 auto; }
   #player { background:#fff; min-height:220px; }
-  #swipe { padding:12px 16px; touch-action:pan-y; user-select:none; -webkit-user-select:none; }
+  #swipe { padding:10px 16px; touch-action:pan-y; user-select:none; -webkit-user-select:none; }
   .pad { padding:20px 16px; }
-  h1 { font-size:26px; line-height:1.3; margin:4px 0; }
+  .bar { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  h1 { font-size:24px; line-height:1.3; margin:2px 0; }
   .sub { color:var(--sub); font-size:14px; }
-  #caption { font-size:20px; line-height:1.5; margin:8px 0; min-height:60px; overflow-wrap:anywhere; }
+  #caption { font-size:18px; line-height:1.45; margin:6px 0; min-height:52px; overflow-wrap:anywhere; }
   mark { background:none; color:var(--hit); font-weight:700; }
-  .cloze { font-size:21px; background:var(--card); padding:16px; border-radius:12px; margin:16px 0; }
+  .cloze, .note { background:var(--card); padding:16px; border-radius:12px; margin:16px 0; }
+  .cloze { font-size:21px; }
   button { font:inherit; font-weight:600; color:var(--text); background:var(--card); border:1px solid var(--line);
-           border-radius:12px; padding:14px; min-height:52px; flex:1; cursor:pointer; }
+           border-radius:12px; padding:12px; min-height:52px; flex:1; cursor:pointer; }
+  button.icon { flex:0 0 60px; font-size:22px; padding:8px; }
+  button.chip { flex:none; min-height:44px; padding:4px 12px; font-size:13px; }
   button.primary { background:var(--hit); border-color:var(--hit); color:#241b00; }
+  button:disabled { opacity:.35; }
+  .btns { display:flex; gap:10px; margin-top:10px; }
   .row { display:flex; gap:10px; padding:10px 16px 14px; position:sticky; bottom:0; z-index:1; background:var(--bg); }
-  footer { width:100%; max-width:560px; margin:0 auto; padding:0 16px 16px; font-size:13px; color:var(--sub); }
+  footer { width:100%; max-width:560px; margin:0 auto; padding:8px 16px 16px; font-size:13px; color:var(--sub); }
   footer a { color:inherit; }
+  summary { padding:12px 0; }
+  textarea { width:100%; height:110px; background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:8px; font-size:16px; }
   pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
 </style>
 </head>
 <body>
 <main>
   <section id="start" class="pad">
-    <h1>今日の5表現</h1>
-    <p class="sub">1表現につき動画を4本。4本目の前に、表現を声に出して思い出すクイズが入ります。</p>
-    <div style="display:flex"><button id="startBtn" class="primary" disabled>読み込み中</button></div>
+    <h1>今日の表現</h1>
+    <p id="plan" class="sub"></p>
+    <div class="btns"><button id="startBtn" class="primary" disabled>読み込み中</button></div>
+  </section>
+
+  <section id="quiz" class="pad" hidden>
+    <div class="sub" id="quizProgress"></div>
+    <div class="cloze" id="cloze"></div>
+    <p id="quizHint"></p>
+    <p class="sub">声に出して答えてから、答えを見てください。</p>
+    <div class="btns"><button id="revealBtn" class="primary">答えを見る</button></div>
   </section>
 
   <section id="swipe" hidden>
-    <div class="sub" id="progress"></div>
+    <div class="bar"><span class="sub" id="progress"></span><button id="autoBtn" class="chip"></button></div>
     <h1 id="phrase"></h1>
     <div id="meaning"></div>
     <div id="caption"></div>
+    <div class="sub" id="use"></div>
+    <div class="sub" id="example"></div>
     <div class="sub" id="hint"></div>
   </section>
   <div id="player" hidden><div id="yg"></div></div>
-
   <div class="row" id="feedBtns" hidden>
-    <button id="replayBtn">↻ 該当箇所へ</button>
+    <button id="prevBtn" class="icon" aria-label="前の動画">←</button>
+    <button id="replayBtn" class="icon" aria-label="該当箇所に戻す">↻</button>
+    <button id="skipBtn">知ってる</button>
     <button id="nextBtn" class="primary">次へ</button>
-  </div>
-  <div class="row" id="rateBtns" hidden>
     <button id="againBtn">まだ</button>
     <button id="knownBtn" class="primary">覚えた</button>
   </div>
 
-  <section id="quiz" class="pad" hidden>
-    <div class="sub">声に出して答えてください</div>
-    <div class="cloze" id="cloze"></div>
-    <p id="quizHint"></p>
-    <div style="display:flex"><button id="revealBtn" class="primary">答えを見て、最後の1本へ</button></div>
-  </section>
-
   <section id="done" class="pad" hidden>
     <h1>今日はここまで</h1>
-    <div id="summary"></div>
-    <p class="sub">最初からやり直すと、検索回数をまた使います。</p>
-    <div style="display:flex"><button id="restartBtn">最初からやり直す</button></div>
+    <p id="summary"></p>
+    <p class="sub">また明日。新しい表現は、明日クイズで出ます。</p>
+  </section>
+
+  <section id="low" class="pad" hidden>
+    <div class="note">新しい表現が残り少なくなってきました。依頼文をコピーして、Claudeに貼り付けてください。</div>
   </section>
 </main>
 <footer>
   Powered by <a href="https://youglish.com">YouGlish.com</a>
+  <details id="settings"><summary>表現の追加と記録</summary>
+    <div class="btns"><button id="askBtn">追加の依頼文をコピー</button><button id="backupBtn">記録をコピー</button></div>
+    <p id="copyMsg" role="status"></p>
+    <textarea id="box" aria-label="コピー用の文章、または復元する記録" placeholder="復元するときは、コピーした記録をここに貼る"></textarea>
+    <div class="btns"><button id="restoreBtn">この記録で上書きして復元</button></div>
+  </details>
   <details><summary>動作ログ</summary><pre id="log"></pre></details>
 </footer>
 
 <script>
-// ここを書き換えれば表現を差し替えられます。q がYouGlishでの検索語です。
-const ITEMS = [
-  { q:"come in handy", ja:"役に立つ、重宝する", cloze:"This tool will ____ later.", hint:"「この道具、あとで役に立つで」" },
-  { q:"figure out", ja:"（考えて）分かる、解決する", cloze:"I can't ____ why it failed.", hint:"「なんで失敗したんか分からへん」" },
-  { q:"ended up", ja:"結局〜になった", cloze:"We ____ using a different method.", hint:"「結局、別の方法を使うことになった」" },
-  { q:"pull it off", ja:"（難しいことを）やってのける", cloze:"I didn't think we could ____.", hint:"「やってのけられるとは思わんかった」" },
-  { q:"gotten to know", ja:"（だんだん）知るようになった", cloze:"I've ____ the team quite well.", hint:"「チームのことがだいぶ分かってきた」" }
-];
-const CLIPS = 4;
+// 表現は phrases.json にあります。追加するときはそちらだけを差し替えます。
+const LIST_URL = "https://raw.githubusercontent.com/rkanemoto2210-boop/eng-phrase-feed/main/phrases.json";
+const KEY = "phrase-feed-v2";
+const STEPS = [1, 3, 7, 21];   // 「覚えた」が続くと、次の復習は3日後、7日後、21日後。その次で卒業
+const MAX_REVIEW = 6;          // 1日の復習の上限
+const CLIPS_NEW = 3, CLIPS_REVIEW = 2;
+const LOW_STOCK = 12;
 
 const $ = id => document.getElementById(id);
-const now = new Date();
-const TODAY = [now.getFullYear(), now.getMonth() + 1, now.getDate()].join("-");
-const KEY = "phrase-feed-v1";
-const fresh = () => ({ day:TODAY, idx:0, searches:0, results:{} });
-let state = fresh();
-try {
-  const s = JSON.parse(localStorage.getItem(KEY));
-  if (s && s.day === TODAY) state = s;
-} catch (e) {}
-function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+function dayNum() { const d = new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); }
+const blank = () => ({ cards:{}, miss:{}, day:0, queue:[], pos:0, auto:true });
+const valid = s => s && typeof s === "object" && s.cards && typeof s.cards === "object" && Array.isArray(s.queue);
+let state = blank();
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (valid(s)) state = Object.assign(blank(), s); } catch (e) {}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { log("記録を保存できず"); } }
+function log(m) { $("log").textContent += new Date().toLocaleTimeString() + "  " + m + "\n"; }
 
-let widget = null, clip = 1, total = 0, replays = 0, hitId = null, mode = "start", playTimer = null;
+let ITEMS = [], byQ = {};
+let widget = null, clip = 1, total = 0, replays = 0, hitId = null, failed = false, mode = "start";
+let playTimer = null, autoTimer = null, stuckTimer = null;
 
-function log(msg) {
-  $("log").textContent += new Date().toLocaleTimeString() + "  " + msg + "\n";
+/* 復習の予定 */
+const unseen = () => ITEMS.filter(it => !state.cards[it.q] && (state.miss[it.q] || 0) < 2);
+function buildQueue() {
+  const t = dayNum();
+  if (state.day !== t) {
+    const due = ITEMS.filter(it => { const c = state.cards[it.q]; return c && c.due !== null && c.due <= t; })
+                     .sort((a, b) => state.cards[a.q].due - state.cards[b.q].due);
+    // 復習がたまっている日は、新しい表現を減らす
+    const n = due.length > 12 ? 0 : due.length > 6 ? 1 : due.length > 3 ? 2 : 3;
+    state.queue = due.slice(0, MAX_REVIEW).map(it => ({ q:it.q, isNew:false }))
+      .concat(unseen().slice(0, n).map(it => ({ q:it.q, isNew:true })));
+    state.day = t; state.pos = 0;
+  }
+  // リストから消えた表現は飛ばす（終わった分の位置は保つ）
+  state.queue = state.queue.filter((x, i) => i < state.pos || byQ[x.q]);
+  save();
 }
+function grade(q, known) {
+  const c = state.cards[q] || (state.cards[q] = { lv:0, due:null, again:0 });
+  if (known) { c.lv++; c.due = c.lv < STEPS.length ? dayNum() + STEPS[c.lv] : null; }
+  else { c.lv = 0; c.again++; c.due = dayNum() + 1; }
+}
+
+/* 画面 */
+const cur = () => state.queue[state.pos];
+const item = () => byQ[cur().q];
+const clipCount = () => { const m = cur().isNew ? CLIPS_NEW : CLIPS_REVIEW; return total ? Math.min(m, total) : m; };
+const isLast = () => failed || clip >= clipCount();
 function show(m) {
   mode = m;
-  $("start").hidden = m !== "start";
-  $("player").hidden = m !== "feed";
-  $("swipe").hidden = m !== "feed";
-  $("quiz").hidden = m !== "quiz";
-  $("done").hidden = m !== "done";
-  $("feedBtns").hidden = m !== "feed" || isLast();
-  $("rateBtns").hidden = m !== "feed" || !isLast();
+  $("start").hidden = m !== "start"; $("quiz").hidden = m !== "quiz"; $("done").hidden = m !== "done";
+  $("swipe").hidden = $("player").hidden = $("feedBtns").hidden = m !== "feed";
+  $("low").hidden = !((m === "start" || m === "done") && ITEMS.length && unseen().length <= LOW_STOCK);
+  if (m !== "feed") return;
+  const nw = cur().isNew;
+  $("prevBtn").disabled = clip <= 1;
+  $("skipBtn").hidden = !nw; $("nextBtn").hidden = !nw && !failed;
+  $("againBtn").hidden = $("knownBtn").hidden = nw || failed;
 }
-function clipCount() { return total ? Math.min(CLIPS, total) : CLIPS; }
-function isLast() { return clip >= clipCount(); }
-
+const place = () => (state.pos + 1) + "/" + state.queue.length;
 function renderFeed() {
-  const it = ITEMS[state.idx];
-  $("progress").textContent = "表現 " + (state.idx + 1) + "/" + ITEMS.length + "　動画 " + clip + "/" + clipCount();
+  const it = item();
+  $("progress").textContent = (cur().isNew ? "新規 " : "復習 ") + place() + "　動画 " + clip + "/" + clipCount();
+  $("autoBtn").textContent = "自動送り " + (state.auto ? "ON" : "OFF");
+  $("autoBtn").setAttribute("aria-pressed", state.auto);
   $("phrase").textContent = it.q;
-  $("meaning").textContent = it.ja;
-  $("hint").textContent = isLast() ? "どうやった？ 下のボタンで記録" : "ここを左にスワイプ、または「次へ」";
+  $("meaning").textContent = it.ja + (it.tone === "標準" ? "" : "（" + it.tone + "）");
+  $("use").textContent = "場面: " + it.use;
+  $("example").textContent = "例: " + it.ex.replace(/[{}]/g, "");
+  $("hint").textContent = "";
   show("feed");
 }
+function stopTimers() { [playTimer, autoTimer, stuckTimer].forEach(clearTimeout); }
 function watchPlayback() {
-  clearTimeout(playTimer);
   playTimer = setTimeout(() => {
     log("自動再生: 8秒以内に始まらず");
     $("hint").textContent = "再生されないときは、動画を直接タップ";
   }, 8000);
 }
-function loadPhrase() {
-  if (state.idx >= ITEMS.length) return finish();
-  clip = 1; total = 0; replays = 0; hitId = null;
-  $("caption").textContent = "";
+function resetClip() { stopTimers(); replays = 0; hitId = null; $("caption").textContent = ""; }
+
+/* 流れ */
+function openItem() {
+  stopTimers();
+  if (state.pos >= state.queue.length) return finish();
+  if (cur().isNew) return fetchItem();
+  if (widget) widget.pause();
+  $("quizProgress").textContent = "復習クイズ " + place();
+  $("cloze").textContent = item().ex.replace(/\{.*?\}/, "____");
+  $("quizHint").textContent = "「" + item().exJa + "」";
+  show("quiz");
+}
+function fetchItem() {
+  resetClip(); clip = 1; total = 0; failed = false;
   renderFeed();
-  state.searches++; save();
-  log("検索 " + state.searches + "回目: " + ITEMS[state.idx].q);
+  if (!widget) widget = new YG.Widget("yg", {
+    components: 16, // 速度のみ。字幕は自前で表示
+    events: { onFetchDone, onVideoChange, onCaptionChange, onCaptionConsumed, onPlayerStateChange, onError }
+  });
+  log("検索: " + cur().q);
   watchPlayback();
-  widget.fetch(ITEMS[state.idx].q, "english", "us");
+  widget.fetch(cur().q, "english", "us");
+}
+function move(step) { // 同じ検索結果の中を動くだけなので、検索回数は増えない
+  resetClip(); clip += step;
+  renderFeed(); watchPlayback();
+  if (step > 0) widget.next(); else widget.previous();
 }
 function advance() {
-  if (mode !== "feed" || isLast()) return;
-  if (clip + 1 >= clipCount()) {
-    clearTimeout(playTimer);
-    widget.pause();
-    $("cloze").textContent = ITEMS[state.idx].cloze;
-    $("quizHint").textContent = ITEMS[state.idx].hint;
-    show("quiz");
-  } else goNext();
+  if (mode !== "feed") return;
+  if (!isLast()) return move(1);
+  if (failed) { // 動画が出なかった表現は記録せず、後日もう一度だけ試す
+    if (cur().isNew) state.miss[cur().q] = (state.miss[cur().q] || 0) + 1;
+    return nextItem();
+  }
+  if (!cur().isNew) { $("hint").textContent = "思い出せた？ 下のボタンで記録"; return; }
+  if (!state.cards[cur().q]) state.cards[cur().q] = { lv:0, due:dayNum() + 1, again:0 };
+  nextItem();
 }
-function goNext() {
-  clip++; replays = 0; hitId = null;
-  $("caption").textContent = "";
-  renderFeed();
-  watchPlayback();
-  widget.next();
-}
-function rate(known) {
-  state.results[ITEMS[state.idx].q] = known;
-  state.idx++; save();
-  loadPhrase();
-}
+function nextItem() { state.pos++; save(); openItem(); }
 function finish() {
-  clearTimeout(playTimer);
   if (widget) widget.pause();
-  $("summary").replaceChildren(...ITEMS.map(it => {
-    const d = document.createElement("div");
-    d.textContent = (state.results[it.q] ? "覚えた: " : "まだ: ") + it.q;
-    return d;
-  }));
+  const n = state.queue.filter(x => x.isNew).length;
+  $("summary").textContent = state.queue.length
+    ? "復習 " + (state.queue.length - n) + "個、新しい表現 " + n + "個を見ました。" : "今日の分はありません。";
   show("done");
 }
-function renderCaption(text) {
-  // YouGlishは検索語を [[[ ]]] で囲んで渡してくる
-  $("caption").replaceChildren(...String(text).split(/(\[\[\[.*?\]\]\])/).map(p => {
-    if (!p.startsWith("[[[")) return document.createTextNode(p);
-    const m = document.createElement("mark");
-    m.textContent = p.slice(3, -3);
-    return m;
-  }));
+function begin() {
+  if (navigator.wakeLock) navigator.wakeLock.request("screen").catch(() => {}); // 再生中に画面が消えないように
+  openItem();
 }
 
+/* YouGlishからの通知 */
+function renderCaption(text) { // 検索語は [[[ ]]] で囲まれて届く
+  $("caption").replaceChildren(...text.split(/(\[\[\[.*?\]\]\])/).map(p => {
+    if (!p.startsWith("[[[")) return document.createTextNode(p);
+    const m = document.createElement("mark"); m.textContent = p.slice(3, -3); return m;
+  }));
+}
+function fail(msg) {
+  if (mode !== "feed") return;
+  stopTimers(); failed = true; show("feed");
+  $("hint").textContent = msg + " 「次へ」で飛ばせます。";
+}
 function onFetchDone(e) {
   total = Number(e.totalResult) || 0;
   log("検索結果: " + total + "件");
-  if (!total) {
-    clearTimeout(playTimer);
-    $("caption").textContent = "動画が見つかりませんでした（検索制限の可能性もあり）。";
-    $("hint").textContent = "";
-    clip = CLIPS; show("feed");
-    return;
-  }
+  if (!total) return fail("動画が見つかりませんでした（検索回数の上限の可能性もあり）。");
   if (mode === "feed") renderFeed();
 }
 function onVideoChange(e) { log("動画 " + e.trackNumber + ": " + e.video); }
 function onCaptionChange(e) {
   let text = String(e.caption);
-  try { text = decodeURIComponent(text); } catch (err) {} // YouGlishはURLエンコードして渡してくる
+  try { text = decodeURIComponent(text); } catch (err) {}
   const hit = text.includes("[[[");
-  if (hit) { hitId = String(e.id); log("表現の字幕 id=" + hitId); }
-  // 表現が出たあとは、その字幕を表示したままにする
-  if (hit || hitId === null) renderCaption(text);
+  if (hit) hitId = String(e.id);
+  if (hit || hitId === null) renderCaption(text); // 表現が出たら、その字幕を残す
 }
 function onCaptionConsumed(e) {
   if (mode !== "feed" || String(e.id) !== hitId) return;
-  if (replays < 1) { replays++; widget.replay(); }
-  else widget.pause();
+  if (replays < 1) { replays++; widget.replay(); return; }
+  if (!state.auto || (isLast() && !cur().isNew)) { stopTimers(); widget.pause(); if (state.auto) advance(); return; }
+  clearTimeout(autoTimer);
+  autoTimer = setTimeout(advance, 1000);
 }
 function onPlayerStateChange(e) {
-  if (Number(e.state) === 1) { clearTimeout(playTimer); log("再生開始"); }
+  const s = Number(e.state);
+  clearTimeout(stuckTimer);
+  if (s !== 1 || mode !== "feed") return;
+  clearTimeout(playTimer); $("hint").textContent = ""; log("再生開始");
+  // 区切りの通知が来ないときの保険
+  if (state.auto && !(isLast() && !cur().isNew)) stuckTimer = setTimeout(() => { log("区切りの通知なし。自動で次へ"); advance(); }, 40000);
 }
-function onError(e) {
-  clearTimeout(playTimer);
-  log("エラー code=" + e.code);
-  $("hint").textContent = "エラー（code " + e.code + "）。動作ログを確認";
-}
+function onError(e) { log("エラー code=" + e.code); fail("エラー（code " + e.code + "）。"); }
 
-function onYouglishAPIReady() {
-  log("YouGlish API 読み込み完了");
-  $("startBtn").disabled = false;
-  $("startBtn").textContent = state.idx ? "続きから" : "開始";
-}
-$("startBtn").onclick = () => {
-  if (state.idx >= ITEMS.length) return finish();
-  begin();
-};
-function begin() {
-  renderFeed();
-  if (!widget) widget = new YG.Widget("yg", {
-    components: 16, // 速度のみ。字幕は下に自前で表示
-    events: { onFetchDone, onVideoChange, onCaptionChange, onCaptionConsumed, onPlayerStateChange, onError }
-  });
-  loadPhrase();
-}
+/* ボタン */
+$("startBtn").onclick = begin;
+$("revealBtn").onclick = fetchItem;
 $("nextBtn").onclick = advance;
-$("replayBtn").onclick = () => { replays = 1; widget.replay(); };
-$("revealBtn").onclick = goNext;
-$("knownBtn").onclick = () => rate(true);
-$("againBtn").onclick = () => rate(false);
-$("restartBtn").onclick = () => { state.idx = 0; state.results = {}; save(); begin(); };
-
+$("prevBtn").onclick = () => { if (clip > 1) move(-1); };
+$("replayBtn").onclick = () => { stopTimers(); replays = 1; widget.replay(); };
+$("skipBtn").onclick = () => { state.cards[cur().q] = { lv:STEPS.length, due:null, again:0, easy:true }; nextItem(); };
+$("knownBtn").onclick = () => { grade(cur().q, true); nextItem(); };
+$("againBtn").onclick = () => { grade(cur().q, false); nextItem(); };
+$("autoBtn").onclick = () => { state.auto = !state.auto; save(); clearTimeout(autoTimer); clearTimeout(stuckTimer); renderFeed(); };
 let from = null;
 $("swipe").addEventListener("touchstart", e => { from = e.changedTouches[0]; }, { passive:true });
 $("swipe").addEventListener("touchend", e => {
   if (!from) return;
   const dx = e.changedTouches[0].clientX - from.clientX, dy = e.changedTouches[0].clientY - from.clientY;
   from = null;
-  if (dx < -50 && Math.abs(dx) > Math.abs(dy) * 1.5) advance();
+  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  if (dx < 0) advance(); else if (clip > 1) move(-1);
 });
 $("swipe").addEventListener("touchcancel", () => { from = null; });
 
+/* 表現の追加と記録 */
+function requestText() {
+  const pick = f => Object.keys(state.cards).filter(q => f(state.cards[q])).join(", ") || "なし";
+  return ["英語フィードの表現リストに、新しい表現を追加して。",
+    "今のリスト: " + LIST_URL,
+    "なかなか覚えられない: " + pick(c => c.again >= 2),
+    "最初から知ってた: " + pick(c => c.easy),
+    "動画が出なかった: " + (Object.keys(state.miss).join(", ") || "なし"),
+    "追加後の phrases.json を渡して。個数は言わんといて。"].join("\n");
+}
+async function copy(text) {
+  $("box").value = text;
+  try { await navigator.clipboard.writeText(text); $("copyMsg").textContent = "コピーしました。"; }
+  catch (e) { $("box").select(); $("copyMsg").textContent = "自動でコピーできません。下の文章を選んでコピーしてください。"; }
+}
+$("askBtn").onclick = () => copy(requestText());
+$("backupBtn").onclick = () => copy(JSON.stringify(state));
+$("restoreBtn").onclick = () => {
+  let s; try { s = JSON.parse($("box").value); } catch (e) {}
+  if (!valid(s)) { $("copyMsg").textContent = "記録として読めませんでした。何も変えていません。"; return; }
+  state = Object.assign(blank(), s); save(); location.reload();
+};
+
+/* 起動 */
+let apiReady = false;
+function onYouglishAPIReady() { log("YouGlish API 読み込み完了"); apiReady = true; ready(); }
+function ready() {
+  if (!apiReady || !ITEMS.length) return;
+  buildQueue();
+  if (state.pos >= state.queue.length) return finish();
+  const rest = state.queue.slice(state.pos), n = rest.filter(x => x.isNew).length;
+  $("plan").textContent = "復習クイズ " + (rest.length - n) + "個、新しい表現 " + n + "個";
+  $("startBtn").disabled = false;
+  $("startBtn").textContent = state.pos ? "続きから" : "開始";
+  show("start");
+}
+const loadFail = m => { log(m); $("startBtn").textContent = m; };
+fetch("phrases.json", { cache:"no-cache" }).then(r => { if (!r.ok) throw 0; return r.json(); }).then(list => {
+  ITEMS = list.filter(it => it && it.q && it.ex); ITEMS.forEach(it => { byQ[it.q] = it; });
+  ready();
+}).catch(() => loadFail("phrases.jsonを読めません"));
 const tag = document.createElement("script");
 tag.src = "https://youglish.com/public/emb/widget.js";
-tag.onerror = () => {
-  log("YouGlish APIを読み込めず");
-  $("startBtn").textContent = "読み込めませんでした";
-};
+tag.onerror = () => loadFail("YouGlishを読み込めません");
 document.head.appendChild(tag);
 </script>
 </body>

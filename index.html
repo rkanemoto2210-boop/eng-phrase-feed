@@ -59,8 +59,26 @@
     <div class="cloze" id="cloze"></div>
     <p id="quizHint"></p>
     <p class="sub">声に出して答えてから、答えを見てください。</p>
-    <div class="btns"><button id="revealBtn" class="primary">答えを見る</button></div>
+    <div class="btns"><button id="quizEndBtn">終わる</button><button id="revealBtn" class="primary">答えを見る</button></div>
   </section>
+
+  <section id="card" class="pad" hidden>
+    <div class="sub" id="cardProgress"></div>
+    <h1 id="cardPhrase"></h1>
+    <div id="cardMeaning"></div>
+    <div class="cloze" id="cardExample"></div>
+    <p id="cardExJa"></p>
+    <p class="sub" id="cardUse"></p>
+    <div class="btns"><button id="speakBtn">例文を聞く</button><button id="videoBtn"></button></div>
+    <p class="sub" id="cardNote" role="status"></p>
+  </section>
+  <div class="row" id="cardBtns" hidden>
+    <button id="cEndBtn">終わる</button>
+    <button id="cSkipBtn">知ってる</button>
+    <button id="cNextBtn" class="primary">次へ</button>
+    <button id="cAgainBtn">まだ</button>
+    <button id="cKnownBtn" class="primary">覚えた</button>
+  </div>
 
   <section id="swipe" hidden>
     <div class="bar"><span class="sub" id="progress"></span><button id="autoBtn" class="switch" role="switch" aria-checked="true">自動送り<span class="track" aria-hidden="true"></span></button></div>
@@ -88,6 +106,8 @@
     <p class="sub">また明日。新しい表現は、明日クイズで出ます。</p>
     <div class="btns"><button id="moreBtn"></button></div>
     <p class="sub" id="moreNote"></p>
+    <div class="btns"><button id="practiceBtn">動画なしで練習する</button></div>
+    <p class="sub" id="practiceNote">習った表現のクイズです。何問でもでき、復習の予定は変わりません。</p>
   </section>
 
   <section id="low" class="pad" hidden>
@@ -112,7 +132,8 @@ const KEY = "phrase-feed-v2";
 const STEPS = [1, 3, 7, 21];   // 「覚えた」が続くと、次の復習は3日後、7日後、21日後。その次で卒業
 const MAX_REVIEW = 6;          // 1日の復習の上限
 const CLIPS_NEW = 3, CLIPS_REVIEW = 2;
-const EXTRA = 3, MAX_DAY = 17; // 「もっとやる」で足す数と、1日の合計の上限（YouGlishの検索回数を使い切らないため）
+const EXTRA = 3;               // 「もっとやる」で足す数
+const MAX_SEARCH = 17;         // 1日の動画検索の上限（YouGlishの無料枠20回を使い切らないため）
 const LOW_STOCK = 12;
 
 const $ = id => document.getElementById(id);
@@ -127,6 +148,16 @@ function log(m) { $("log").textContent += new Date().toLocaleTimeString() + "  "
 let ITEMS = [], byQ = {};
 let widget = null, clip = 1, total = 0, replays = 0, hitId = null, failed = false, mode = "start";
 let playTimer = null, autoTimer = null, stuckTimer = null;
+
+/* 動画検索の回数。検索するのは新しい表現と「動画で見る」だけ */
+function searchesLeft() {
+  const t = dayNum();
+  if (state.sDay !== t) { // 回数を数えていなかった版からの引き継ぎ: 今日済んだ分は1個1回とみなす
+    state.sN = state.sDay === undefined && state.day === t ? state.pos : 0;
+    state.sDay = t;
+  }
+  return Math.max(0, MAX_SEARCH - state.sN);
+}
 
 /* 復習の予定 */
 const unseen = () => ITEMS.filter(it => !state.cards[it.q] && (state.miss[it.q] || 0) < 2);
@@ -146,13 +177,11 @@ function buildQueue() {
   save();
 }
 function extraItems() { // たまっている復習を優先し、なければ新しい表現
-  const room = Math.min(EXTRA, MAX_DAY - state.queue.length);
-  if (room <= 0) return [];
   const t = dayNum(), used = new Set(state.queue.map(x => x.q));
   const due = ITEMS.filter(it => { const c = state.cards[it.q]; return c && c.due !== null && c.due <= t && !used.has(it.q); })
                    .sort((a, b) => state.cards[a.q].due - state.cards[b.q].due);
-  if (due.length) return due.slice(0, room).map(it => ({ q:it.q, isNew:false }));
-  return unseen().filter(it => !used.has(it.q)).slice(0, room).map(it => ({ q:it.q, isNew:true }));
+  if (due.length) return due.slice(0, EXTRA).map(it => ({ q:it.q, isNew:false }));
+  return unseen().filter(it => !used.has(it.q)).slice(0, Math.min(EXTRA, searchesLeft())).map(it => ({ q:it.q, isNew:true }));
 }
 function grade(q, known) {
   const c = state.cards[q] || (state.cards[q] = { lv:0, due:null, again:0 });
@@ -161,13 +190,15 @@ function grade(q, known) {
 }
 
 /* 画面 */
-const cur = () => state.queue[state.pos];
+let practice = null; // 練習中は { order, n }。記録には触らない
+const cur = () => practice ? { q:practice.order[0], isNew:false } : state.queue[state.pos];
 const item = () => byQ[cur().q];
 const clipCount = () => { const m = cur().isNew ? CLIPS_NEW : CLIPS_REVIEW; return total ? Math.min(m, total) : m; };
 const isLast = () => failed || clip >= clipCount();
 function show(m) {
   mode = m;
   $("start").hidden = m !== "start"; $("quiz").hidden = m !== "quiz"; $("done").hidden = m !== "done";
+  $("card").hidden = $("cardBtns").hidden = m !== "card";
   $("swipe").hidden = $("player").hidden = $("feedBtns").hidden = m !== "feed";
   $("low").hidden = !((m === "start" || m === "done") && ITEMS.length && unseen().length <= LOW_STOCK);
   if (m !== "feed") return;
@@ -176,7 +207,7 @@ function show(m) {
   $("skipBtn").hidden = !nw; $("nextBtn").hidden = !nw && !failed;
   $("againBtn").hidden = $("knownBtn").hidden = nw || failed;
 }
-const place = () => (state.pos + 1) + "/" + state.queue.length;
+const place = () => practice ? practice.n + "問目" : (state.pos + 1) + "/" + state.queue.length;
 function renderFeed() {
   const it = item();
   $("progress").textContent = (cur().isNew ? "新規 " : "復習 ") + place() + "　動画 " + clip + "/" + clipCount();
@@ -203,12 +234,61 @@ function openItem() {
   if (state.pos >= state.queue.length) return finish();
   if (cur().isNew) return fetchItem();
   if (widget) widget.pause();
-  $("quizProgress").textContent = "復習クイズ " + place();
+  showQuiz();
+}
+function showQuiz() {
+  hush();
+  $("quizProgress").textContent = (practice ? "練習 " : "復習クイズ ") + place();
+  $("quizEndBtn").hidden = !practice;
   $("cloze").textContent = item().ex.replace(/\{.*?\}/, "____");
   $("quizHint").textContent = "「" + item().exJa + "」";
   show("quiz");
 }
+function showCard(note) { // 動画を使わない答えの画面
+  const it = item(), nw = cur().isNew, left = searchesLeft();
+  stopTimers(); if (widget) widget.pause();
+  $("cardProgress").textContent = (practice ? "練習 " : nw ? "新規 " : "復習 ") + place();
+  $("cardPhrase").textContent = it.q;
+  $("cardMeaning").textContent = it.ja + (it.tone === "標準" ? "" : "（" + it.tone + "）");
+  const m = it.ex.match(/^(.*)\{(.*?)\}(.*)$/), hit = document.createElement("mark");
+  hit.textContent = m[2]; $("cardExample").replaceChildren(m[1], hit, m[3]);
+  $("cardExJa").textContent = "「" + it.exJa + "」";
+  $("cardUse").textContent = "場面: " + it.use;
+  $("cardNote").textContent = note || "";
+  $("videoBtn").hidden = !!practice || !!note;
+  $("videoBtn").disabled = !left;
+  $("videoBtn").textContent = left ? "動画で見る（残り" + left + "）" : "動画は今日の上限です";
+  $("cEndBtn").hidden = $("cNextBtn").hidden = true;
+  if (practice) $("cEndBtn").hidden = $("cNextBtn").hidden = false;
+  if (nw) $("cNextBtn").hidden = false;
+  $("cSkipBtn").hidden = !nw;
+  $("cAgainBtn").hidden = $("cKnownBtn").hidden = nw || !!practice;
+  show("card"); speak();
+}
+const synth = window.speechSynthesis;
+function hush() { if (synth) synth.cancel(); }
+function speak() {
+  if (!synth) { $("speakBtn").disabled = true; $("speakBtn").textContent = "読み上げ非対応"; return; }
+  hush();
+  const u = new SpeechSynthesisUtterance(item().ex.replace(/[{}]/g, ""));
+  u.lang = "en-US"; u.rate = 0.95;
+  const v = synth.getVoices().find(x => /^en[-_]US/i.test(x.lang)); if (v) u.voice = v;
+  u.onerror = e => { if (!/cancel|interrupt/.test(e.error)) { log("読み上げ: " + e.error); $("cardNote").textContent = "読み上げできませんでした。端末の音声設定を確認してください。"; } };
+  synth.speak(u);
+}
+function nextPractice() {
+  const last = practice.order.shift(); practice.n++;
+  if (!practice.order.length) { practice.order = practiceOrder(); if (practice.order.length > 1 && practice.order[0] === last) practice.order.push(practice.order.shift()); }
+  showQuiz();
+}
+// 「知ってる」以外の習った表現。「まだ」が多いものほど前に出やすい
+function practiceOrder() {
+  return ITEMS.filter(it => state.cards[it.q] && !state.cards[it.q].easy)
+    .map(it => [Math.random() - 0.2 * Math.min(3, state.cards[it.q].again), it.q]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+}
 function fetchItem() {
+  if (!searchesLeft()) return showCard("今日の動画検索は上限なので、動画なしで表示しています。");
+  hush(); state.sN++; save();
   resetClip(); clip = 1; total = 0; failed = false;
   renderFeed();
   if (!widget) widget = new YG.Widget("yg", {
@@ -227,16 +307,20 @@ function move(step) { // 同じ検索結果の中を動くだけなので、検�
 function advance() {
   if (mode !== "feed") return;
   if (!isLast()) return move(1);
-  if (failed) { // 動画が出なかった表現は記録せず、後日もう一度だけ試す
-    if (cur().isNew) state.miss[cur().q] = (state.miss[cur().q] || 0) + 1;
-    return nextItem();
+  if (failed) { // 動画が出なければ、動画なしの画面に切り替える
+    state.miss[cur().q] = (state.miss[cur().q] || 0) + 1; save();
+    return showCard("動画が出なかったので、動画なしで表示しています。");
   }
   if (!cur().isNew) { $("hint").textContent = "思い出せた？ 下のボタンで記録"; return; }
+  learned();
+}
+function learned() { // 新しい表現を見終えた。翌日にクイズ
   if (!state.cards[cur().q]) state.cards[cur().q] = { lv:0, due:dayNum() + 1, again:0 };
   nextItem();
 }
 function nextItem() { state.pos++; save(); openItem(); }
 function finish() {
+  practice = null; hush();
   if (widget) widget.pause();
   const n = state.queue.filter(x => x.isNew).length;
   $("summary").textContent = state.queue.length
@@ -244,8 +328,9 @@ function finish() {
   const ex = extraItems();
   $("moreBtn").hidden = !ex.length;
   if (ex.length) $("moreBtn").textContent = (ex[0].isNew ? "新しい表現" : "たまっている復習") + "をあと" + ex.length + "個やる";
-  $("moreNote").textContent = !ex.length ? (state.queue.length >= MAX_DAY ? "今日の追加はここまでです。" : "")
+  $("moreNote").textContent = !ex.length ? (!searchesLeft() ? "今日の動画検索は上限です。" : "")
     : ex[0].isNew ? "やらなくても大丈夫です。増やした分は、明日からの復習に加わります。" : "やらなくても大丈夫です。";
+  $("practiceBtn").hidden = $("practiceNote").hidden = !practiceOrder().length;
   show("done");
 }
 function begin() {
@@ -263,7 +348,7 @@ function renderCaption(text) { // 検索語は [[[ ]]] で囲まれて届く
 function fail(msg) {
   if (mode !== "feed") return;
   stopTimers(); failed = true; show("feed");
-  $("hint").textContent = msg + " 「次へ」で飛ばせます。";
+  $("hint").textContent = msg + " 「次へ」で、動画なしの画面に進みます。";
 }
 function onFetchDone(e) {
   total = Number(e.totalResult) || 0;
@@ -299,13 +384,18 @@ function onError(e) { log("エラー code=" + e.code); fail("エラー（code " 
 /* ボタン */
 $("startBtn").onclick = begin;
 $("moreBtn").onclick = () => { state.queue = state.queue.concat(extraItems()); save(); begin(); };
-$("revealBtn").onclick = fetchItem;
+$("revealBtn").onclick = () => showCard();
+$("speakBtn").onclick = speak;
+$("videoBtn").onclick = fetchItem;
+$("cNextBtn").onclick = () => practice ? nextPractice() : learned();
+$("cEndBtn").onclick = $("quizEndBtn").onclick = finish;
+$("practiceBtn").onclick = () => { practice = { order:practiceOrder(), n:1 }; showQuiz(); };
 $("nextBtn").onclick = advance;
 $("prevBtn").onclick = () => { if (clip > 1) move(-1); };
 $("replayBtn").onclick = () => { stopTimers(); replays = 1; widget.replay(); };
-$("skipBtn").onclick = () => { state.cards[cur().q] = { lv:STEPS.length, due:null, again:0, easy:true }; nextItem(); };
-$("knownBtn").onclick = () => { grade(cur().q, true); nextItem(); };
-$("againBtn").onclick = () => { grade(cur().q, false); nextItem(); };
+$("cSkipBtn").onclick = $("skipBtn").onclick = () => { state.cards[cur().q] = { lv:STEPS.length, due:null, again:0, easy:true }; nextItem(); };
+$("cKnownBtn").onclick = $("knownBtn").onclick = () => { grade(cur().q, true); nextItem(); };
+$("cAgainBtn").onclick = $("againBtn").onclick = () => { grade(cur().q, false); nextItem(); };
 $("autoBtn").onclick = () => { state.auto = !state.auto; save(); clearTimeout(autoTimer); clearTimeout(stuckTimer); renderFeed(); };
 let from = null;
 $("swipe").addEventListener("touchstart", e => { from = e.changedTouches[0]; }, { passive:true });

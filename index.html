@@ -83,9 +83,11 @@
   </div>
 
   <section id="done" class="pad" hidden>
-    <h1>今日はここまで</h1>
+    <h1 id="doneTitle">今日のノルマ達成</h1>
     <p id="summary"></p>
     <p class="sub">また明日。新しい表現は、明日クイズで出ます。</p>
+    <div class="btns"><button id="moreBtn"></button></div>
+    <p class="sub" id="moreNote"></p>
   </section>
 
   <section id="low" class="pad" hidden>
@@ -110,6 +112,7 @@ const KEY = "phrase-feed-v2";
 const STEPS = [1, 3, 7, 21];   // 「覚えた」が続くと、次の復習は3日後、7日後、21日後。その次で卒業
 const MAX_REVIEW = 6;          // 1日の復習の上限
 const CLIPS_NEW = 3, CLIPS_REVIEW = 2;
+const EXTRA = 3, MAX_DAY = 17; // 「もっとやる」で足す数と、1日の合計の上限（YouGlishの検索回数を使い切らないため）
 const LOW_STOCK = 12;
 
 const $ = id => document.getElementById(id);
@@ -141,6 +144,15 @@ function buildQueue() {
   // リストから消えた表現は飛ばす（終わった分の位置は保つ）
   state.queue = state.queue.filter((x, i) => i < state.pos || byQ[x.q]);
   save();
+}
+function extraItems() { // たまっている復習を優先し、なければ新しい表現
+  const room = Math.min(EXTRA, MAX_DAY - state.queue.length);
+  if (room <= 0) return [];
+  const t = dayNum(), used = new Set(state.queue.map(x => x.q));
+  const due = ITEMS.filter(it => { const c = state.cards[it.q]; return c && c.due !== null && c.due <= t && !used.has(it.q); })
+                   .sort((a, b) => state.cards[a.q].due - state.cards[b.q].due);
+  if (due.length) return due.slice(0, room).map(it => ({ q:it.q, isNew:false }));
+  return unseen().filter(it => !used.has(it.q)).slice(0, room).map(it => ({ q:it.q, isNew:true }));
 }
 function grade(q, known) {
   const c = state.cards[q] || (state.cards[q] = { lv:0, due:null, again:0 });
@@ -229,6 +241,11 @@ function finish() {
   const n = state.queue.filter(x => x.isNew).length;
   $("summary").textContent = state.queue.length
     ? "復習 " + (state.queue.length - n) + "個、新しい表現 " + n + "個を見ました。" : "今日の分はありません。";
+  const ex = extraItems();
+  $("moreBtn").hidden = !ex.length;
+  if (ex.length) $("moreBtn").textContent = (ex[0].isNew ? "新しい表現" : "たまっている復習") + "をあと" + ex.length + "個やる";
+  $("moreNote").textContent = !ex.length ? (state.queue.length >= MAX_DAY ? "今日の追加はここまでです。" : "")
+    : ex[0].isNew ? "やらなくても大丈夫です。増やした分は、明日からの復習に加わります。" : "やらなくても大丈夫です。";
   show("done");
 }
 function begin() {
@@ -281,6 +298,7 @@ function onError(e) { log("エラー code=" + e.code); fail("エラー（code " 
 
 /* ボタン */
 $("startBtn").onclick = begin;
+$("moreBtn").onclick = () => { state.queue = state.queue.concat(extraItems()); save(); begin(); };
 $("revealBtn").onclick = fetchItem;
 $("nextBtn").onclick = advance;
 $("prevBtn").onclick = () => { if (clip > 1) move(-1); };

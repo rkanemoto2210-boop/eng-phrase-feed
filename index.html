@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>表現フィード</title>
+<style>
+  :root { --bg:#12161c; --card:#1d242e; --text:#eef2f6; --sub:#a3afbd; --hit:#ffcf5c; --line:#33404f; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,sans-serif;
+         min-height:100dvh; display:flex; flex-direction:column; overscroll-behavior:none; }
+  main { flex:1; display:flex; flex-direction:column; width:100%; max-width:560px; margin:0 auto; }
+  #player { background:#fff; min-height:220px; }
+  #swipe { flex:1; min-height:270px; padding:16px; touch-action:none; user-select:none; -webkit-user-select:none; }
+  .pad { padding:20px 16px; }
+  h1 { font-size:26px; line-height:1.3; margin:4px 0; }
+  .sub { color:var(--sub); font-size:14px; }
+  #caption { font-size:20px; line-height:1.5; margin:16px 0; min-height:60px; }
+  mark { background:none; color:var(--hit); font-weight:700; }
+  .cloze { font-size:21px; background:var(--card); padding:16px; border-radius:12px; margin:16px 0; }
+  button { font:inherit; font-weight:600; color:var(--text); background:var(--card); border:1px solid var(--line);
+           border-radius:12px; padding:14px; min-height:52px; flex:1; cursor:pointer; }
+  button.primary { background:var(--hit); border-color:var(--hit); color:#241b00; }
+  .row { display:flex; gap:10px; padding:0 16px 14px; }
+  footer { width:100%; max-width:560px; margin:0 auto; padding:0 16px 16px; font-size:13px; color:var(--sub); }
+  footer a { color:inherit; }
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
+</style>
+</head>
+<body>
+<main>
+  <section id="start" class="pad">
+    <h1>今日の5表現</h1>
+    <p class="sub">1表現につき動画を4本。4本目の前に、表現を声に出して思い出すクイズが入ります。</p>
+    <div style="display:flex"><button id="startBtn" class="primary" disabled>読み込み中</button></div>
+  </section>
+
+  <div id="player" hidden><div id="yg"></div></div>
+
+  <section id="swipe" hidden>
+    <div class="sub" id="progress"></div>
+    <h1 id="phrase"></h1>
+    <div id="meaning"></div>
+    <div id="caption"></div>
+    <div class="sub" id="hint"></div>
+  </section>
+  <div class="row" id="feedBtns" hidden>
+    <button id="replayBtn">もう一回</button>
+    <button id="nextBtn" class="primary">次へ</button>
+  </div>
+  <div class="row" id="rateBtns" hidden>
+    <button id="againBtn">まだ</button>
+    <button id="knownBtn" class="primary">覚えた</button>
+  </div>
+
+  <section id="quiz" class="pad" hidden>
+    <div class="sub">声に出して答えてください</div>
+    <div class="cloze" id="cloze"></div>
+    <p id="quizHint"></p>
+    <div style="display:flex"><button id="revealBtn" class="primary">答えを見て、最後の1本へ</button></div>
+  </section>
+
+  <section id="done" class="pad" hidden>
+    <h1>今日はここまで</h1>
+    <div id="summary"></div>
+    <p class="sub">最初からやり直すと、検索回数をまた使います。</p>
+    <div style="display:flex"><button id="restartBtn">最初からやり直す</button></div>
+  </section>
+</main>
+<footer>
+  Powered by <a href="https://youglish.com">YouGlish.com</a>
+  <details><summary>動作ログ</summary><pre id="log"></pre></details>
+</footer>
+
+<script>
+// ここを書き換えれば表現を差し替えられます。q がYouGlishでの検索語です。
+const ITEMS = [
+  { q:"come in handy", ja:"役に立つ、重宝する", cloze:"This tool will ____ later.", hint:"「この道具、あとで役に立つで」" },
+  { q:"figure out", ja:"（考えて）分かる、解決する", cloze:"I can't ____ why it failed.", hint:"「なんで失敗したんか分からへん」" },
+  { q:"ended up", ja:"結局〜になった", cloze:"We ____ using a different method.", hint:"「結局、別の方法を使うことになった」" },
+  { q:"pull it off", ja:"（難しいことを）やってのける", cloze:"I didn't think we could ____.", hint:"「やってのけられるとは思わんかった」" },
+  { q:"gotten to know", ja:"（だんだん）知るようになった", cloze:"I've ____ the team quite well.", hint:"「チームのことがだいぶ分かってきた」" }
+];
+const CLIPS = 4;
+
+const $ = id => document.getElementById(id);
+const now = new Date();
+const TODAY = [now.getFullYear(), now.getMonth() + 1, now.getDate()].join("-");
+const KEY = "phrase-feed-v1";
+const fresh = () => ({ day:TODAY, idx:0, searches:0, results:{} });
+let state = fresh();
+try {
+  const s = JSON.parse(localStorage.getItem(KEY));
+  if (s && s.day === TODAY) state = s;
+} catch (e) {}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+
+let widget = null, clip = 1, total = 0, replays = 0, mode = "start", playTimer = null;
+
+function log(msg) {
+  $("log").textContent += new Date().toLocaleTimeString() + "  " + msg + "\n";
+}
+function show(m) {
+  mode = m;
+  $("start").hidden = m !== "start";
+  $("player").hidden = m !== "feed";
+  $("swipe").hidden = m !== "feed";
+  $("quiz").hidden = m !== "quiz";
+  $("done").hidden = m !== "done";
+  $("feedBtns").hidden = m !== "feed" || isLast();
+  $("rateBtns").hidden = m !== "feed" || !isLast();
+}
+function clipCount() { return total ? Math.min(CLIPS, total) : CLIPS; }
+function isLast() { return clip >= clipCount(); }
+
+function renderFeed() {
+  const it = ITEMS[state.idx];
+  $("progress").textContent = "表現 " + (state.idx + 1) + "/" + ITEMS.length + "　動画 " + clip + "/" + clipCount();
+  $("phrase").textContent = it.q;
+  $("meaning").textContent = it.ja;
+  $("hint").textContent = isLast() ? "どうやった？ 下のボタンで記録" : "ここを上にスワイプで次へ";
+  show("feed");
+}
+function watchPlayback() {
+  clearTimeout(playTimer);
+  playTimer = setTimeout(() => {
+    log("自動再生: 8秒以内に始まらず");
+    $("hint").textContent = "再生されないときは、動画を直接タップ";
+  }, 8000);
+}
+function loadPhrase() {
+  if (state.idx >= ITEMS.length) return finish();
+  clip = 1; total = 0; replays = 0;
+  $("caption").textContent = "";
+  renderFeed();
+  state.searches++; save();
+  log("検索 " + state.searches + "回目: " + ITEMS[state.idx].q);
+  watchPlayback();
+  widget.fetch(ITEMS[state.idx].q, "english", "us");
+}
+function advance() {
+  if (mode !== "feed" || isLast()) return;
+  if (clip + 1 >= clipCount()) {
+    clearTimeout(playTimer);
+    widget.pause();
+    $("cloze").textContent = ITEMS[state.idx].cloze;
+    $("quizHint").textContent = ITEMS[state.idx].hint;
+    show("quiz");
+  } else goNext();
+}
+function goNext() {
+  clip++; replays = 0;
+  $("caption").textContent = "";
+  renderFeed();
+  watchPlayback();
+  widget.next();
+}
+function rate(known) {
+  state.results[ITEMS[state.idx].q] = known;
+  state.idx++; save();
+  loadPhrase();
+}
+function finish() {
+  clearTimeout(playTimer);
+  if (widget) widget.pause();
+  $("summary").replaceChildren(...ITEMS.map(it => {
+    const d = document.createElement("div");
+    d.textContent = (state.results[it.q] ? "覚えた: " : "まだ: ") + it.q;
+    return d;
+  }));
+  show("done");
+}
+function renderCaption(text) {
+  // YouGlishは検索語を [[[ ]]] で囲んで渡してくる
+  $("caption").replaceChildren(...String(text).split(/(\[\[\[.*?\]\]\])/).map(p => {
+    if (!p.startsWith("[[[")) return document.createTextNode(p);
+    const m = document.createElement("mark");
+    m.textContent = p.slice(3, -3);
+    return m;
+  }));
+}
+
+function onFetchDone(e) {
+  total = Number(e.totalResult) || 0;
+  log("検索結果: " + total + "件");
+  if (!total) {
+    clearTimeout(playTimer);
+    $("caption").textContent = "動画が見つかりませんでした（検索制限の可能性もあり）。";
+    $("hint").textContent = "";
+    clip = CLIPS; show("feed");
+    return;
+  }
+  if (mode === "feed") renderFeed();
+}
+function onVideoChange(e) { log("動画 " + e.trackNumber + ": " + e.video); }
+function onCaptionChange(e) { renderCaption(e.caption); }
+function onCaptionConsumed() {
+  if (mode !== "feed") return;
+  if (replays < 1) { replays++; widget.replay(); }
+  else widget.pause();
+}
+function onPlayerStateChange(e) {
+  if (Number(e.state) === 1) { clearTimeout(playTimer); log("再生開始"); }
+}
+function onError(e) {
+  clearTimeout(playTimer);
+  log("エラー code=" + e.code);
+  $("hint").textContent = "エラー（code " + e.code + "）。動作ログを確認";
+}
+
+function onYouglishAPIReady() {
+  log("YouGlish API 読み込み完了");
+  $("startBtn").disabled = false;
+  $("startBtn").textContent = state.idx ? "続きから" : "開始";
+}
+$("startBtn").onclick = () => {
+  if (state.idx >= ITEMS.length) return finish();
+  begin();
+};
+function begin() {
+  renderFeed();
+  if (!widget) widget = new YG.Widget("yg", {
+    components: 16, // 速度のみ。字幕は下に自前で表示
+    events: { onFetchDone, onVideoChange, onCaptionChange, onCaptionConsumed, onPlayerStateChange, onError }
+  });
+  loadPhrase();
+}
+$("nextBtn").onclick = advance;
+$("replayBtn").onclick = () => { replays = 1; widget.replay(); };
+$("revealBtn").onclick = goNext;
+$("knownBtn").onclick = () => rate(true);
+$("againBtn").onclick = () => rate(false);
+$("restartBtn").onclick = () => { state.idx = 0; state.results = {}; save(); begin(); };
+
+let y0 = null;
+$("swipe").addEventListener("touchstart", e => { y0 = e.changedTouches[0].clientY; }, { passive:true });
+$("swipe").addEventListener("touchend", e => {
+  if (y0 !== null && y0 - e.changedTouches[0].clientY > 50) advance();
+  y0 = null;
+});
+
+const tag = document.createElement("script");
+tag.src = "https://youglish.com/public/emb/widget.js";
+tag.onerror = () => {
+  log("YouGlish APIを読み込めず");
+  $("startBtn").textContent = "読み込めませんでした";
+};
+document.head.appendChild(tag);
+</script>
+</body>
+</html>

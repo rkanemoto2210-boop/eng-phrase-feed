@@ -58,6 +58,7 @@
     <div class="sub" id="quizProgress"></div>
     <div class="cloze" id="cloze"></div>
     <p id="quizHint"></p>
+    <p id="quizForm"><mark>今回は変化形です。</mark>主語や時制に注意。主語だけの違いなら正解でOK。</p>
     <p class="sub">声に出して答えてから、答えを見てください。</p>
     <div class="btns"><button id="quizEndBtn">終わる</button><button id="revealBtn" class="primary">答えを見る</button></div>
   </section>
@@ -66,6 +67,7 @@
     <div class="sub" id="cardProgress"></div>
     <h1 id="cardPhrase"></h1>
     <div id="cardMeaning"></div>
+    <div class="sub" id="cardForms"></div>
     <div class="cloze" id="cardExample"></div>
     <p id="cardExJa"></p>
     <p class="sub" id="cardUse"></p>
@@ -84,6 +86,7 @@
     <div class="bar"><span class="sub" id="progress"></span><button id="autoBtn" class="switch" role="switch" aria-checked="true">自動送り<span class="track" aria-hidden="true"></span></button></div>
     <h1 id="phrase"></h1>
     <div id="meaning"></div>
+    <div class="sub" id="forms"></div>
     <div id="caption"></div>
     <div class="sub" id="use"></div>
     <div class="sub" id="example"></div>
@@ -190,9 +193,24 @@ function grade(q, known) {
 }
 
 /* 画面 */
-let practice = null; // 練習中は { order, n }。記録には触らない
+let practice = null; // 練習中は { order, n, f }。記録には触らない
 const cur = () => practice ? { q:practice.order[0], isNew:false } : state.queue[state.pos];
 const item = () => byQ[cur().q];
+// 出題する形。初回と「まだ」の後は基本形、「覚えた」が続くたびに次の変化形へ
+const formCount = it => 1 + (it.vars || []).length;
+function form() {
+  const it = item(), c = state.cards[it.q];
+  const i = practice ? practice.f : cur().isNew || !c ? 0 : c.lv % formCount(it);
+  return i ? it.vars[i - 1] : it;
+}
+function formsText() { // 今の形以外を並べる
+  const it = item(), f = form();
+  if (it.fixed) return "形は固定";
+  if (!it.vars) return "";
+  const others = it.vars.filter(v => v !== f).map(v => v.q);
+  return (f === it ? "" : "基本形: " + it.q + (others.length ? "　" : "")) + (others.length ? "変化形: " + others.join(" / ") : "");
+}
+const pickForm = () => { practice.f = Math.floor(Math.random() * formCount(item())); };
 const clipCount = () => { const m = cur().isNew ? CLIPS_NEW : CLIPS_REVIEW; return total ? Math.min(m, total) : m; };
 const isLast = () => failed || clip >= clipCount();
 function show(m) {
@@ -209,13 +227,14 @@ function show(m) {
 }
 const place = () => practice ? practice.n + "問目" : (state.pos + 1) + "/" + state.queue.length;
 function renderFeed() {
-  const it = item();
+  const it = item(), f = form();
   $("progress").textContent = (cur().isNew ? "新規 " : "復習 ") + place() + "　動画 " + clip + "/" + clipCount();
   $("autoBtn").setAttribute("aria-checked", state.auto);
-  $("phrase").textContent = it.q;
+  $("phrase").textContent = f.q;
   $("meaning").textContent = it.ja + (it.tone === "標準" ? "" : "（" + it.tone + "）");
   $("use").textContent = "場面: " + it.use;
-  $("example").textContent = "例: " + it.ex.replace(/[{}]/g, "");
+  $("forms").textContent = formsText();
+  $("example").textContent = "例: " + f.ex.replace(/[{}]/g, "");
   $("hint").textContent = "";
   show("feed");
 }
@@ -240,19 +259,21 @@ function showQuiz() {
   hush();
   $("quizProgress").textContent = (practice ? "練習 " : "復習クイズ ") + place();
   $("quizEndBtn").hidden = !practice;
-  $("cloze").textContent = item().ex.replace(/\{.*?\}/, "____");
-  $("quizHint").textContent = "「" + item().exJa + "」";
+  $("cloze").textContent = form().ex.replace(/\{.*?\}/, "____");
+  $("quizHint").textContent = "「" + form().exJa + "」";
+  $("quizForm").hidden = form() === item();
   show("quiz");
 }
 function showCard(note) { // 動画を使わない答えの画面
-  const it = item(), nw = cur().isNew, left = searchesLeft();
+  const it = item(), f = form(), nw = cur().isNew, left = searchesLeft();
   stopTimers(); if (widget) widget.pause();
   $("cardProgress").textContent = (practice ? "練習 " : nw ? "新規 " : "復習 ") + place();
-  $("cardPhrase").textContent = it.q;
+  $("cardPhrase").textContent = f.q;
+  $("cardForms").textContent = formsText();
   $("cardMeaning").textContent = it.ja + (it.tone === "標準" ? "" : "（" + it.tone + "）");
-  const m = it.ex.match(/^(.*)\{(.*?)\}(.*)$/), hit = document.createElement("mark");
+  const m = f.ex.match(/^(.*)\{(.*?)\}(.*)$/), hit = document.createElement("mark");
   hit.textContent = m[2]; $("cardExample").replaceChildren(m[1], hit, m[3]);
-  $("cardExJa").textContent = "「" + it.exJa + "」";
+  $("cardExJa").textContent = "「" + f.exJa + "」";
   $("cardUse").textContent = "場面: " + it.use;
   $("cardNote").textContent = note || "";
   $("videoBtn").hidden = !!practice || !!note;
@@ -270,7 +291,7 @@ function hush() { if (synth) synth.cancel(); }
 function speak() {
   if (!synth) { $("speakBtn").disabled = true; $("speakBtn").textContent = "読み上げ非対応"; return; }
   hush();
-  const u = new SpeechSynthesisUtterance(item().ex.replace(/[{}]/g, ""));
+  const u = new SpeechSynthesisUtterance(form().ex.replace(/[{}]/g, ""));
   u.lang = "en-US"; u.rate = 0.95;
   const v = synth.getVoices().find(x => /^en[-_]US/i.test(x.lang)); if (v) u.voice = v;
   u.onerror = e => { if (!/cancel|interrupt/.test(e.error)) { log("読み上げ: " + e.error); $("cardNote").textContent = "読み上げできませんでした。端末の音声設定を確認してください。"; } };
@@ -279,6 +300,7 @@ function speak() {
 function nextPractice() {
   const last = practice.order.shift(); practice.n++;
   if (!practice.order.length) { practice.order = practiceOrder(); if (practice.order.length > 1 && practice.order[0] === last) practice.order.push(practice.order.shift()); }
+  pickForm();
   showQuiz();
 }
 // 「知ってる」以外の習った表現。「まだ」が多いものほど前に出やすい
@@ -295,9 +317,9 @@ function fetchItem() {
     components: 16, // 速度のみ。字幕は自前で表示
     events: { onFetchDone, onVideoChange, onCaptionChange, onCaptionConsumed, onPlayerStateChange, onError }
   });
-  log("検索: " + cur().q);
+  log("検索: " + form().q);
   watchPlayback();
-  widget.fetch(cur().q, "english", "us");
+  widget.fetch(form().q, "english", "us");
 }
 function move(step) { // 同じ検索結果の中を動くだけなので、検索回数は増えない
   resetClip(); clip += step;
@@ -308,7 +330,7 @@ function advance() {
   if (mode !== "feed") return;
   if (!isLast()) return move(1);
   if (failed) { // 動画が出なければ、動画なしの画面に切り替える
-    state.miss[cur().q] = (state.miss[cur().q] || 0) + 1; save();
+    state.miss[form().q] = (state.miss[form().q] || 0) + 1; save();
     return showCard("動画が出なかったので、動画なしで表示しています。");
   }
   if (!cur().isNew) { $("hint").textContent = "思い出せた？ 下のボタンで記録"; return; }
@@ -389,7 +411,7 @@ $("speakBtn").onclick = speak;
 $("videoBtn").onclick = fetchItem;
 $("cNextBtn").onclick = () => practice ? nextPractice() : learned();
 $("cEndBtn").onclick = $("quizEndBtn").onclick = finish;
-$("practiceBtn").onclick = () => { practice = { order:practiceOrder(), n:1 }; showQuiz(); };
+$("practiceBtn").onclick = () => { practice = { order:practiceOrder(), n:1, f:0 }; pickForm(); showQuiz(); };
 $("nextBtn").onclick = advance;
 $("prevBtn").onclick = () => { if (clip > 1) move(-1); };
 $("replayBtn").onclick = () => { stopTimers(); replays = 1; widget.replay(); };
